@@ -54,6 +54,8 @@ class _PatrolMessageScreenState extends State<PatrolMessageScreen> {
   final Set<String> _selectedWorkers = {};
   int _exitTimeMinutes = 10; // 기본값 10분
   String _selectedTeam = 'A조'; // 기본값 A조
+  int _selectedSection = 12; // 기본값 12구간
+  int _timeOffset = 0; // 시간 오프셋 (분 단위)
   bool _isLoading = false;
 
   String _generateMessage() {
@@ -61,7 +63,7 @@ class _PatrolMessageScreenState extends State<PatrolMessageScreen> {
       return '';
     }
 
-    final now = DateTime.now();
+    final now = DateTime.now().add(Duration(minutes: _timeOffset));
     final exitTime = now.add(Duration(minutes: _exitTimeMinutes));
     
     final timeFormat = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
@@ -69,7 +71,7 @@ class _PatrolMessageScreenState extends State<PatrolMessageScreen> {
     
     final workerNames = _selectedWorkers.join(', ');
     
-    return '$_selectedOffice 점검 12구간 $_selectedTeam \n$workerNames 출입, 철수시간 \n$timeFormat~$exitTimeFormat';
+    return '$_selectedOffice 점검 $_selectedSection구간 $_selectedTeam \n$workerNames 출입, 철수시간 \n$timeFormat~$exitTimeFormat';
   }
 
   Future<void> _copyToClipboard() async {
@@ -426,6 +428,39 @@ class _PatrolMessageScreenState extends State<PatrolMessageScreen> {
     );
   }
 
+  // 철수 시간을 현재 시각으로 리셋
+  void _resetExitTime() {
+    setState(() {
+      _timeOffset = 0;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('철수 시간이 현재 시각 기준으로 리셋되었습니다! 🔄'),
+        backgroundColor: Colors.blue,
+        duration: Duration(seconds: 1),
+      ),
+    );
+  }
+
+  // 시간 1분 조정 (시작시간과 종료시간 모두 동일하게)
+  void _adjustTime(int minutes) {
+    setState(() {
+      _timeOffset += minutes;
+    });
+  }
+
+  // 현재 시작 시간 포맷팅
+  String _getFormattedStartTime() {
+    final startTime = DateTime.now().add(Duration(minutes: _timeOffset));
+    return '${startTime.hour.toString().padLeft(2, '0')}:${startTime.minute.toString().padLeft(2, '0')}';
+  }
+
+  // 현재 철수 시간 포맷팅
+  String _getFormattedExitTime() {
+    final exitTime = DateTime.now().add(Duration(minutes: _timeOffset + _exitTimeMinutes));
+    return '${exitTime.hour.toString().padLeft(2, '0')}:${exitTime.minute.toString().padLeft(2, '0')}';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -451,6 +486,42 @@ class _PatrolMessageScreenState extends State<PatrolMessageScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // 구간 선택 (제일 상단으로 이동)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '📍 구간 선택',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<int>(
+                      value: _selectedSection,
+                      hint: const Text('구간을 선택하세요'),
+                      items: List.generate(12, (index) => index + 1).map((section) {
+                        return DropdownMenuItem(
+                          value: section,
+                          child: Text('${section}구간'),
+                        );
+                      }).toList(),
+                      onChanged: (value) {
+                        setState(() => _selectedSection = value!);
+                      },
+                      decoration: const InputDecoration(
+                        border: OutlineInputBorder(),
+                        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            
+            const SizedBox(height: 16),
+            
             // 관리소 선택
             Card(
               child: Padding(
@@ -633,11 +704,23 @@ class _PatrolMessageScreenState extends State<PatrolMessageScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      '⏰ 철수 시간 설정',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          '⏰ 철수 시간 설정',
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                        ),
+                        IconButton(
+                          onPressed: _resetExitTime,
+                          icon: const Icon(Icons.refresh),
+                          tooltip: '현재 시각으로 리셋',
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 12),
+                    
+                    // 기본 시간 설정 (5분/10분)
                     Row(
                       children: [
                         Expanded(
@@ -646,7 +729,9 @@ class _PatrolMessageScreenState extends State<PatrolMessageScreen> {
                             value: 5,
                             groupValue: _exitTimeMinutes,
                             onChanged: (value) {
-                              setState(() => _exitTimeMinutes = value!);
+                              setState(() {
+                                _exitTimeMinutes = value!;
+                              });
                             },
                             contentPadding: EdgeInsets.zero,
                           ),
@@ -657,12 +742,84 @@ class _PatrolMessageScreenState extends State<PatrolMessageScreen> {
                             value: 10,
                             groupValue: _exitTimeMinutes,
                             onChanged: (value) {
-                              setState(() => _exitTimeMinutes = value!);
+                              setState(() {
+                                _exitTimeMinutes = value!;
+                              });
                             },
                             contentPadding: EdgeInsets.zero,
                           ),
                         ),
                       ],
+                    ),
+                    
+                    const SizedBox(height: 16),
+                    
+                    // 시간 미세 조정
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.grey[100],
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.grey[300]!),
+                      ),
+                      child: Column(
+                        children: [
+                          const Text(
+                            '🎯 시간 미세 조정',
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              IconButton(
+                                onPressed: () => _adjustTime(-1),
+                                icon: const Icon(Icons.remove_circle_outline),
+                                tooltip: '1분 빼기',
+                                color: Colors.red,
+                              ),
+                              Expanded(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: Colors.blue[300]!),
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      Text(
+                                        '시작: ${_getFormattedStartTime()}',
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w500,
+                                          color: Colors.green,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        '철수: ${_getFormattedExitTime()}',
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w500,
+                                          color: Colors.blue,
+                                        ),
+                                      ),
+
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                onPressed: () => _adjustTime(1),
+                                icon: const Icon(Icons.add_circle_outline),
+                                tooltip: '1분 추가',
+                                color: Colors.green,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
